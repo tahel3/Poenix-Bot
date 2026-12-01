@@ -4,7 +4,7 @@
   python eval.py                         # מול השרת המקומי (npm run dev)
   python eval.py https://your-app.vercel.app   # מול הגרסה בענן
 
-עורכים את questions.json: 20 שאלות עם "expect": "answer" ו-10 עם "expect": "refuse".
+עורכים את questions.json: 32 שאלות עם "expect": "answer" ו-18 עם "expect": "refuse".
 זה חצי מהציון בעולם האמיתי: לא להמציא.
 """
 import json
