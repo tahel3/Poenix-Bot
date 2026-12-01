@@ -4,12 +4,13 @@
 
 ## ארכיטקטורה
 - **`ingest/` (Python, רץ פעם אחת אצלך במחשב)**
-  - `crawl.py`: Firecrawl סורק עמודים ציבוריים ל-Markdown, נשמר עם כתובת ותאריך איסוף.
-  - `build_index.py`: חיתוך לפי כותרות (עד ~350 מילים, חפיפה 50), כותרת העמוד בראש כל קטע, הטמעות Gemini, והעלאה למסד הוקטורי ב-Supabase.
-  - `eval.py`: מריץ שאלות מול ה-API ומודד דיוק והמצאות.
+  - `crawl.py`: סורק את האתר עם Playwright (BFS באותו דומיין, עומק לפי `MAX_DEPTH`). לפני ההמרה ל-Markdown מסיר תפריטים, כותרות, פוטר וסקריפטים, ומחלץ גם תוכן שנמצא רק בנתוני ה-Nuxt של הדף. כל עמוד נשמר עם כתובת ותאריך איסוף.
+  - `crawl_docs.py`: מוריד את מסמכי ה-PDF שברשימה `documents.json` ומוציא מהם טקסט. מסמך סרוק או עם עברית הפוכה לא נכנס לאינדקס.
+  - `build_index.py`: חיתוך לפי כותרות H1–H3 (סעיף ארוך מ-600 מילים מפוצל עם חפיפה של 80), כותרת העמוד והסעיף בראש כל קטע, הטמעות `gemini-embedding-001` (768 ממדים), והעלאה למסד הוקטורי ב-Supabase.
+  - `eval.py`: מריץ את `questions.json` (50 שאלות: 32 שצריך לענות עליהן ו-18 שצריך לסרב להן, כולל ניסיונות prompt injection) מול ה-API, ומודד דיוק והמצאות.
 - **`supabase/setup.sql`**: תוסף pgvector, טבלת `chunks`, אינדקסים (HNSW + GIN), RLS, ופונקציית החיפוש ההיברידי `match_chunks`.
 - **`web/` (Next.js + TypeScript, רץ ב-Vercel)**
-  - `lib/rag.ts`: הטמעת השאלה, חיפוש היברידי (וקטורי + מילות מפתח, מאוחדים ב-RRF) מ-Supabase, סף התאמה (מתחתיו אין קריאה למודל), Gemini Flash עם הנחיה "ענה רק מהקטעים". המקורות מוצמדים בקוד, לא על ידי המודל.
+  - `lib/rag.ts`: הטמעת השאלה, חיפוש היברידי (וקטורי + מילות מפתח, מאוחדים ב-RRF) מ-Supabase עם 5 קטעים, וסף התאמה על דמיון הקוסינוס (`MIN_SIMILARITY`, ברירת מחדל 0.55): מתחתיו אין קריאה למודל. Gemini Flash עם הנחיה "ענה רק מהקטעים", ומעבר למודל הבא אם המודל עמוס. המודל מחזיר רק את מספרי הקטעים שבהם השתמש, והקישורים מוצמדים בקוד.
   - `app/api/chat/route.ts`: נקודת הקצה של הצ'אט. המפתחות נשארים בצד השרת.
   - `app/page.tsx`: ממשק צ'אט בעברית (RTL) עם היסטוריה, שאלות המשך, תג התאמה והצגת הקטעים שנמצאו.
 
@@ -23,14 +24,15 @@
 ```
 cd ingest
 pip install -r requirements.txt
-cp .env.example .env              # ממלאים מפתחות
+playwright install chromium       # הדפדפן שהסורק משתמש בו
+# יוצרים קובץ .env עם GEMINI_API_KEY, SUPABASE_URL, SUPABASE_SERVICE_KEY
 python crawl.py                   # סריקה
 python crawl_docs.py              # מסמכי PDF מהרשימה documents.json (לא חובה)
 python build_index.py             # העלאה ל-Supabase
 
 cd ../web
 npm install
-cp .env.example .env.local        # GEMINI_API_KEY, SUPABASE_URL, SUPABASE_SERVICE_KEY
+cp .env.example .env.local        # GEMINI_API_KEY, SUPABASE_URL, SUPABASE_SERVICE_KEY (ואופציונלי: CHAT_MODEL, MIN_SIMILARITY)
 npm run dev                       # http://localhost:3000
 ```
 
@@ -41,7 +43,7 @@ npm run dev                       # http://localhost:3000
 4. Deploy.
 
 ## מגבלות
-- מכסות חינמיות (Firecrawl 1,000 עמודים, Gemini לפי מגבלות הספק).
+- מכסות חינמיות של Gemini: בניית האינדקס מעלה קטע אחד כל 12 שניות, ואם הריצה נקטעה ממשיכים עם `python build_index.py --resume`.
 - פרויקט Supabase חינמי נרדם אחרי שבוע ללא פעילות.
 - חיפוש מילות המפתח הוא בהגדרת `simple` (בלי הטיות בעברית), ולכן מועיל בעיקר לשמות מוצרים, מספרים וביטויים מדויקים.
 - נסרקה רק חלק מהאתר; מה שלא נסרק יקבל "לא כתוב באתר".
